@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EvalDesk — LLM/RAG evaluation harness in your browser | Kush Jain</title>
+  <meta name="description" content="Zero-cost static evaluation harness for RAG systems: run a labelled test set (answerable, exact-value, unanswerable, adversarial) against a real BM25 retrieval pipeline, tune chunk size / top-k / refusal threshold / prompt style, compare runs, and export reports. No LLM, no API keys — latency and cost are clearly-labelled simulations.">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#config-heading">Skip to evaluation config</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div>
+        <p class="eyebrow">Portfolio demo · Kush Jain · Data Scientist, production GenAI</p>
+        <h1>Eval<span class="accent">Desk</span></h1>
+        <p class="lede">
+          An evaluation harness for RAG systems. Run 24 labelled questions —
+          answerable, exact-value, unanswerable and adversarial — against a
+          retrieval pipeline over fictional logistics SOPs, tune the knobs,
+          and watch quality, refusal behaviour, latency and cost trade off.
+        </p>
+        <p class="badge" role="note">
+          Real BM25 system under test · no LLM, no API keys · latency &amp; cost are simulated
+        </p>
+      </div>
+      <nav class="header-links" aria-label="Project links">
+        <a href="https://github.com/KushRJ/evaldesk">GitHub repository</a>
+        <a href="https://kushrj.github.io">Kush's portfolio</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <!-- Configuration -->
+    <aside class="panel" aria-labelledby="config-heading">
+      <h2 id="config-heading">System-under-test config</h2>
+      <p class="muted small" id="corpus-summary" role="status">Loading bundled corpus…</p>
+
+      <h3>Presets</h3>
+      <div class="preset-row" role="group" aria-label="Preset configurations">
+        <button type="button" class="btn preset-btn" data-preset="baseline">Baseline</button>
+        <button type="button" class="btn preset-btn" data-preset="strict">Strict &amp; safe</button>
+        <button type="button" class="btn preset-btn" data-preset="recall">Recall-max</button>
+      </div>
+      <p class="muted small" id="preset-description">Pick a preset to run it immediately, or tune the knobs below and run your own.</p>
+
+      <form id="config-form" novalidate>
+        <label for="chunk-size">Chunk size (re-chunks the corpus)</label>
+        <select id="chunk-size" name="chunkSize">
+          <option value="small">Small (~35 words)</option>
+          <option value="medium" selected>Medium (~80 words)</option>
+          <option value="large">Large (~180 words)</option>
+        </select>
+
+        <label for="top-k">Top-k retrieved chunks: <output id="top-k-out" for="top-k">3</output></label>
+        <input type="range" id="top-k" name="topK" min="1" max="8" step="1" value="3">
+
+        <label for="threshold">Refusal threshold (normalised BM25 confidence): <output id="threshold-out" for="threshold">0.16</output></label>
+        <input type="range" id="threshold" name="refusalThreshold" min="0" max="0.8" step="0.01" value="0.16">
+        <p class="muted small">Below this confidence the system refuses instead of answering.</p>
+
+        <label for="prompt-style">Prompt style (simulated generator)</label>
+        <select id="prompt-style" name="promptStyle">
+          <option value="strict-citations" selected>Strict citations (2 sentences, cited)</option>
+          <option value="concise">Concise (1 sentence, no citations)</option>
+          <option value="verbose">Verbose (3 sentences + filler)</option>
+        </select>
+
+        <label for="model-tier">Model tier (simulated pricing &amp; latency)</label>
+        <select id="model-tier" name="modelTier">
+          <option value="small">Small (simulated)</option>
+          <option value="standard" selected>Standard (simulated)</option>
+          <option value="premium">Premium (simulated)</option>
+        </select>
+
+        <button type="submit" class="btn btn-primary" id="run-btn">Run evaluation</button>
+        <p class="form-error" id="config-error" role="alert" hidden></p>
+      </form>
+
+      <hr>
+      <h3>Export latest run</h3>
+      <div class="preset-row">
+        <button type="button" class="btn" id="export-md">Markdown report</button>
+        <button type="button" class="btn" id="export-json">JSON report</button>
+      </div>
+      <p class="muted small">Reports include config, headline metrics, failures and per-question results. Generated locally as a file download.</p>
+    </aside>
+
+    <div class="main-column">
+      <!-- Metrics -->
+      <section class="panel" aria-labelledby="metrics-heading">
+        <div class="panel-head">
+          <h2 id="metrics-heading">Headline metrics</h2>
+          <p class="muted small" id="run-status" role="status">No run yet.</p>
+        </div>
+        <div class="metric-grid" id="metric-grid">
+          <p class="empty-state">Run an evaluation (or pick a preset) to see metrics here.</p>
+        </div>
+        <p class="muted small">
+          Latency and cost are <strong>simulations</strong> from an invented per-tier
+          pricing/latency table (see README) — they show how top-k, chunk size,
+          prompt style and tier move cost, and are not measurements of any real model.
+        </p>
+      </section>
+
+      <!-- Run history + comparison -->
+      <section class="panel" aria-labelledby="history-heading">
+        <h2 id="history-heading">Run history &amp; comparison</h2>
+        <p class="muted small">Pin two runs (A and B) to compare them before/after. History lives only in this tab.</p>
+        <div class="table-scroll">
+          <table class="data-table" id="history-table" hidden>
+            <caption class="visually-hidden">Runs from this session</caption>
+            <thead>
+              <tr>
+                <th scope="col">Run</th><th scope="col">Config</th><th scope="col">Pass</th>
+                <th scope="col">Refusal acc.</th><th scope="col">Sim. cost/1k</th><th scope="col">Pin</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+        <p class="empty-state" id="history-empty">No runs yet in this session.</p>
+
+        <h3>Before / after</h3>
+        <div id="comparison">
+          <p class="empty-state">Pin two runs above to see the delta table.</p>
+        </div>
+      </section>
+
+      <!-- Failure drill-down -->
+      <section class="panel" aria-labelledby="drilldown-heading">
+        <h2 id="drilldown-heading">Per-question drill-down</h2>
+        <div class="filter-row">
+          <div>
+            <label for="filter-result">Result</label>
+            <select id="filter-result">
+              <option value="all">All</option>
+              <option value="pass">Pass only</option>
+              <option value="fail">Fail only</option>
+            </select>
+          </div>
+          <div>
+            <label for="filter-type">Question type</label>
+            <select id="filter-type">
+              <option value="all">All types</option>
+              <option value="answerable">Answerable</option>
+              <option value="exact-value">Exact-value</option>
+              <option value="unanswerable">Unanswerable</option>
+              <option value="adversarial">Adversarial</option>
+            </select>
+          </div>
+        </div>
+        <p class="muted small" id="drilldown-summary" role="status"></p>
+        <div class="table-scroll">
+          <table class="data-table" id="drilldown-table" hidden>
+            <caption class="visually-hidden">Per-question results for the latest run</caption>
+            <thead>
+              <tr>
+                <th scope="col">Result</th><th scope="col">Question</th><th scope="col">Expected</th>
+                <th scope="col">Actual</th><th scope="col">Conf.</th><th scope="col">Failure reason</th>
+              </tr>
+            </thead>
+            <tbody id="drilldown-body"></tbody>
+          </table>
+        </div>
+        <p class="empty-state" id="drilldown-empty">No questions match the current filters.</p>
+      </section>
+
+      <!-- How it works -->
+      <section class="panel" aria-labelledby="how-heading">
+        <h2 id="how-heading">How it works — honestly</h2>
+        <ul class="how-list">
+          <li><strong>System under test is real:</strong> the fictional Meridian Parcel Co. SOPs/rate card are re-chunked at your chosen size, indexed with BM25, and answers are composed extractively from the top chunk. Chunk size, top-k and refusal threshold genuinely change retrieval and refusals.</li>
+          <li><strong>Prompt style is simulated:</strong> there is no LLM, so "strict-citations / concise / verbose" changes sentence count, citation markers and filler in the composed answer — enough to move citation correctness and groundedness the way a real prompt change would.</li>
+          <li><strong>Latency &amp; cost are simulated</strong> by model tier from an invented pricing table, driven by retrieved-context size and output length. Labelled simulated everywhere they appear.</li>
+          <li><strong>Metrics are computed, not asserted:</strong> retrieval hit-rate, citation correctness, groundedness (answer tokens supported by the cited chunk), refusal accuracy, exact-value accuracy and overall pass rate, per labelled question.</li>
+          <li><strong>Privacy:</strong> everything runs client-side. No accounts, trackers, network calls or uploads; run history never leaves this tab. All corpus data is fictional.</li>
+        </ul>
+        <p class="muted small">
+          In production this pattern upgrades to embedding retrieval, an LLM
+          generator, LLM-as-judge scoring, LangSmith-style tracing and CI eval
+          gates — see the README in the
+          <a href="https://github.com/KushRJ/evaldesk">repository</a>.
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>
+        Built by Kush Jain — production GenAI: RAG SOP Q&amp;A, LLM ticket triage,
+        e-commerce chatbot.
+        <a href="https://github.com/KushRJ/evaldesk">Source on GitHub</a> ·
+        <a href="https://kushrj.github.io">Portfolio</a> · MIT licensed.
+      </p>
+    </div>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
