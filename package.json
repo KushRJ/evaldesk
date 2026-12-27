@@ -1,0 +1,12 @@
+{
+  "name": "evaldesk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-cost static LLM/RAG evaluation harness: labelled test set vs a real BM25 retrieval pipeline, with simulated latency/cost by model tier.",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8000"
+  },
+  "license": "MIT"
+}
